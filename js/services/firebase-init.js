@@ -67,7 +67,7 @@
     // volver a tomar por descuido. La caché se borra por IndexedDB, más abajo.
     const { getFirestore, initializeFirestore, persistentLocalCache,
             persistentMultipleTabManager, memoryLocalCache,
-            doc, getDoc, getDocFromServer, setDoc, serverTimestamp } =
+            doc, getDoc, getDocFromServer, getDocFromCache, setDoc, serverTimestamp } =
         await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js');
     const { getFunctions } =
         await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js');
@@ -342,6 +342,7 @@
         console.warn('[Chronos] Caché persistente no disponible; se usa la de memoria:', e.message);
         db = getFirestore(app);
     }
+    try { window.cronosSesionApp && window.cronosSesionApp.diag.paso('caché de Firestore', _modoCache === 'memoria' ? 'MEMORIA (no sirve sin red)' : 'en disco'); } catch (e) {}
 
     const functions = getFunctions(app);
 
@@ -544,6 +545,9 @@
         createUserWithEmailAndPassword,
         signInWithEmailAndPassword,
         doc, getDoc, setDoc, serverTimestamp,
+        // 📴 v871 · lectura SÓLO de la caché del aparato (instantánea, sin
+        // esperar al servidor): el perfil al arrancar sin red (auth.js).
+        getDocFromCache,
         checkAuthorization,
         // v451 · contraseñas. Se publican aquí, y no con un import() dinámico
         // en cada sitio, porque js/services/auth/password.js es un script
@@ -675,9 +679,11 @@
                 }
                 console.warn('[Chronos] Sin red al validar el token: se continúa con el cacheado.');
             }
+            try { window.cronosSesionApp && window.cronosSesionApp.diag.paso('sesión encontrada', 'uid ' + String(user.uid).slice(0, 6) + '…'); } catch (e) {}
             // 📶 v867 · La app instalada: 12 h o hasta acabar el partido.
             if (_enAppInstalada && window.cronosSesionApp) {
                 if (_sesionAppCaducada(user)) {
+                    try { window.cronosSesionApp.diag.fin('pantalla de acceso: sesión de la app caducada (12 h sin partido en curso)'); } catch (e) {}
                     console.warn('[Chronos] La sesión de la app ha caducado (12 h). Se pide entrar de nuevo.');
                     await signOut(auth).catch(() => {});
                     const el = document.getElementById('auth-screen');
@@ -747,6 +753,7 @@
             const _asistenteAbierto =
                 typeof window._cronosOnboardingAbierto === 'function' &&
                 window._cronosOnboardingAbierto() === true;
+            try { window.cronosSesionApp && window.cronosSesionApp.diag.fin('pantalla de acceso: no había sesión guardada en este aparato'); } catch (e) {}
 
             if (!_asistenteAbierto) {
                 // Mostrar pantalla de login de forma robusta
@@ -800,6 +807,14 @@
                 return;
             }
             console.log('[Chronos] Cobertura recuperada: autorización revalidada contra el servidor.');
+            // 📴 v871 · Si se entró SIN RED con el perfil local, desde aquí la
+            // sesión ya está verificada en el servidor. (La suspensión la
+            // vigila en vivo CronosSuspension.vigilar, que se resincroniza sola.)
+            if (window._cronosArranqueSinRed) {
+                window._cronosArranqueSinRed = false;
+                try { window.cronosSesionApp && window.cronosSesionApp.diag.paso('revalidada con el servidor', 'al volver la red'); } catch (e) {}
+                if (typeof window.showToast === 'function') window.showToast('📶 Conexión recuperada: cuenta verificada con el servidor', 4000);
+            }
         } catch (e) {
             const _code = (e && e.code) || '';
             if (_code === 'auth/user-token-expired' || _code === 'auth/user-disabled' ||

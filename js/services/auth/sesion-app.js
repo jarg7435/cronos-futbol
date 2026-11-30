@@ -106,6 +106,148 @@
         } catch (e) { return null; }
     }
 
+    // ══════════════════════════════════════════════════════════════════════
+    //  📴 v871 · ABRIR Y TRABAJAR SIN RED CON LA SESIÓN GUARDADA
+    // ══════════════════════════════════════════════════════════════════════
+    //  3ª prueba de campo (E3, 28-11, testeo v870): reabierta sin red, la
+    //  sesión SEGUÍA viva, pero `checkAuthorization` leía el perfil con un
+    //  tope de 4 s; sin red Firestore tarda más en caer a su caché, se agotaba
+    //  el tope, tres reintentos y se quedaba en la pantalla de acceso con
+    //  «Sin conexión. Tu sesión sigue abierta…». Bloqueado con la sesión viva.
+    //
+    //  DECISIÓN DEL TITULAR (28-11): en la app instalada, sin red, se entra con
+    //  el perfil VERIFICADO en el servidor como mucho 12 h antes (el mismo
+    //  límite que la sesión), y se revalida contra el servidor al volver la
+    //  red (firebase-init.js, evento `online`). SuperAdmin y navegador, no.
+
+    // Copia propia del perfil verificado, por si la caché de Firestore no lo
+    // tiene (caché en memoria, o borrada). La clave lleva el dueño explícito
+    // (`@uid`): la envoltura de local-uid.js no la toca ni la cruza con otra
+    // cuenta. `alm` = Storage sustituible en el guard.
+    var PERFIL_PREFIJO = 'cronos_perfil_verificado@';
+    function guardaPerfil(uid, datos, ahora, alm) {
+        if (!uid || !datos) return false;
+        try {
+            (alm || window.localStorage).setItem(PERFIL_PREFIJO + uid,
+                JSON.stringify({ guardadoEn: Number(ahora) || Date.now(), datos: datos }));
+            return true;
+        } catch (e) { return false; }
+    }
+    function leePerfil(uid, ahora, alm) {
+        if (!uid) return null;
+        try {
+            var r = JSON.parse((alm || window.localStorage).getItem(PERFIL_PREFIJO + uid) || 'null');
+            if (!r || !r.datos || !r.guardadoEn) return null;
+            if ((Number(ahora) || Date.now()) - Number(r.guardadoEn) > LIMITE_MS) return null;
+            return r.datos;
+        } catch (e) { return null; }
+    }
+
+    // El perfil SIN preguntar al servidor: primero la caché de Firestore
+    // (`getDocFromCache`, instantáneo; lanza si no está), después la copia
+    // propia. Devuelve { snap, fuente } con la forma que usa checkAuthorization
+    // (exists / data / metadata.fromCache) o null.
+    async function perfilLocal(fa, ref, uid, ahora, alm) {
+        try {
+            if (fa && typeof fa.getDocFromCache === 'function' && ref) {
+                var s = await fa.getDocFromCache(ref);
+                if (s && typeof s.exists === 'function' && s.exists()) {
+                    return { snap: s, fuente: 'caché de Firestore' };
+                }
+            }
+        } catch (e) { /* no está en la caché: se prueba la copia propia */ }
+        var datos = leePerfil(uid, ahora, alm);
+        if (datos) {
+            return {
+                snap: { exists: function () { return true; }, data: function () { return datos; },
+                        metadata: { fromCache: true } },
+                fuente: 'copia propia (verificada < 12 h)',
+            };
+        }
+        return null;
+    }
+
+    // ── Registro del arranque (diagnóstico, sólo lectura humana) ───────────
+    //  En el iPad no hay consola. Se guardan los 3 últimos arranques: si es la
+    //  app instalada, si había red, dónde estaba la sesión, de dónde salió el
+    //  perfil y en qué acabó. SIN correo ni nombres (uid recortado). En testeo
+    //  se ve tocando el sello de versión (index.html).
+    var DIAG_CLAVE = 'cronos_diag_arranque@dispositivo';
+    var _diag = null;
+    function _hayClave(st, prefijo) {
+        try {
+            for (var i = 0; i < st.length; i++) {
+                var k = st.key(i);
+                if (k && k.indexOf(prefijo) === 0) return true;
+            }
+        } catch (e) {}
+        return false;
+    }
+    function _dondeSesion() {
+        if (_hayClave(window.localStorage, 'firebase:authUser:')) return 'guardada (permanente)';
+        if (_hayClave(window.sessionStorage, 'firebase:authUser:')) return 'de pestaña (muere al cerrar)';
+        return 'ninguna';
+    }
+    function _diagGuarda() {
+        try {
+            var ls = window.localStorage;
+            var lista = [];
+            try { lista = JSON.parse(ls.getItem(DIAG_CLAVE) || '[]') || []; } catch (e) { lista = []; }
+            if (!Array.isArray(lista)) lista = [];
+            if (lista.length && lista[0] && lista[0].id === _diag.id) lista[0] = _diag;
+            else lista.unshift(_diag);
+            ls.setItem(DIAG_CLAVE, JSON.stringify(lista.slice(0, 3)));
+        } catch (e) {}
+    }
+    // ⚠️ NUNCA puede tumbar la carga del módulo (de él depende la sesión).
+    function _diagInicia() {
+        try {
+            var red = true;
+            try { red = !(window.navigator && window.navigator.onLine === false); } catch (e) {}
+            _diag = { id: String(Date.now()), inicio: new Date().toISOString(),
+                      appInstalada: esAppInstalada(), red: red,
+                      sesion: _dondeSesion(), pasos: [], final: '' };
+            _diagGuarda();
+        } catch (e) {
+            _diag = { id: '0', inicio: '', appInstalada: false, red: true, sesion: '?', pasos: [], final: '' };
+        }
+    }
+    var diag = {
+        paso: function (nombre, detalle) {
+            try {
+                if (!_diag) _diagInicia();
+                _diag.pasos.push({ ms: (Date.now() - Date.parse(_diag.inicio)) || 0, paso: String(nombre),
+                                   detalle: String(detalle == null ? '' : detalle).slice(0, 140) });
+                if (_diag.pasos.length > 30) _diag.pasos = _diag.pasos.slice(-30);
+                _diagGuarda();
+            } catch (e) {}
+        },
+        fin: function (resultado) {
+            try {
+                if (!_diag) _diagInicia();
+                _diag.final = String(resultado || '').slice(0, 160);
+                diag.paso('FIN', _diag.final);
+            } catch (e) {}
+        },
+        texto: function () {
+            var lista = [];
+            try { lista = JSON.parse(window.localStorage.getItem(DIAG_CLAVE) || '[]') || []; } catch (e) {}
+            if (!lista.length) return 'Sin arranques registrados todavía.';
+            return lista.map(function (r, i) {
+                return (i === 0 ? '▶ ÚLTIMO ARRANQUE' : '· Anterior') + ' — ' + (r.inicio || '').replace('T', ' ').slice(0, 19) + ' UTC\n' +
+                    'App instalada: ' + (r.appInstalada ? 'sí' : 'NO (navegador)') +
+                    ' · Red al abrir: ' + (r.red ? 'sí' : 'NO') + '\n' +
+                    'Sesión al abrir: ' + r.sesion + '\n' +
+                    (r.pasos || []).map(function (p) { return '  +' + (p.ms / 1000).toFixed(1) + ' s · ' + p.paso + (p.detalle ? ': ' + p.detalle : ''); }).join('\n') +
+                    '\nResultado: ' + (r.final || '(sin terminar)');
+            }).join('\n\n');
+        },
+        ver: function () {
+            try { window.alert(diag.texto()); } catch (e) {}
+        },
+    };
+    _diagInicia();
+
     window.cronosSesionApp = {
         LIMITE_MS: LIMITE_MS,
         esAppInstalada: esAppInstalada,
@@ -113,5 +255,9 @@
         esSuperAdmin: esSuperAdmin,
         claimsDelToken: claimsDelToken,
         hayPartidoEnCurso: hayPartidoEnCurso,
+        guardaPerfil: guardaPerfil,
+        leePerfil: leePerfil,
+        perfilLocal: perfilLocal,
+        diag: diag,
     };
 })();

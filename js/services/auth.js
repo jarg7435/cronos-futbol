@@ -598,6 +598,13 @@ export function handleRoleChange() {
 
 // ── Mostrar Error / Éxito ────────────────────────────────────
 export function showAuthError(msg) {
+    // 📴 v871 · Queda en el registro del arranque (sesion-app.js): en el iPad
+    // no hay consola y el siguiente error tapa al anterior (E3, 28-11).
+    try {
+        if (window.cronosSesionApp && window.cronosSesionApp.diag && msg && !String(msg).startsWith('✅')) {
+            window.cronosSesionApp.diag.fin('pantalla de acceso: ' + String(msg).slice(0, 120));
+        }
+    } catch (e) {}
     const el = document.getElementById('auth-error');
     if (el) {
         el.textContent = msg;
@@ -798,6 +805,30 @@ export async function checkAuthorization(user) {
         // puede fallar con permission-denied. En ese caso, reintentar una vez.
         const ref  = fa.doc(fa.db, 'users', user.uid);
 
+        // ══════════════════════════════════════════════════════════════
+        //  📴 v871 · SIN RED, EN LA APP INSTALADA: EL PERFIL LOCAL
+        // ══════════════════════════════════════════════════════════════
+        //  E3 (28-11, testeo v870): reabierta sin red, la sesión seguía viva
+        //  pero la lectura de abajo agotaba su tope de 4 s (Firestore tarda
+        //  más en darse por desconectado y caer a su caché), tres reintentos
+        //  y PANTALLA DE ACCESO con la sesión abierta.
+        //  Decisión del titular (28-11): en la app instalada y sin red se entra
+        //  con el perfil local —caché de Firestore o copia propia verificada
+        //  en las últimas 12 h (sesion-app.js)— y se revalida contra el
+        //  servidor al volver la red (firebase-init.js, `online`).
+        //  ⚠️ SEC-M08 se mantiene donde importa: nunca con datos que no hayan
+        //  sido verificados en el servidor; ni en el navegador; ni el SA.
+        const _SAPP = window.cronosSesionApp;
+        const _enApp = !!(_SAPP && typeof _SAPP.esAppInstalada === 'function' &&
+                          _SAPP.esAppInstalada() && !SUPERADMIN_EMAILS.includes(user.email));
+        const _sinRedApp = _enApp && navigator.onLine === false;
+        window._cronosArranqueSinRed = false;
+        try {
+            if (_SAPP && _SAPP.diag) _SAPP.diag.paso('verificar cuenta', _sinRedApp
+                ? 'SIN red (app instalada): perfil local'
+                : (navigator.onLine === false ? 'sin red (no es la app instalada)' : 'con red'));
+        } catch (e) {}
+
         // ════════════════════════════════════════════════════════════════
         //  🔑🔑🔑 v568 · EL TOKEN, ANTES DE LEER. Y AL REINTENTAR, REFRESCADO.
         // ════════════════════════════════════════════════════════════════
@@ -841,7 +872,9 @@ export async function checkAuthorization(user) {
         // 1 · Calentar el token. Si falla o tarda, NO se aborta: se sigue y que
         //     decida la lectura — un token ausente aquí puede llegar en 200 ms.
         try {
-            if (typeof user.getIdToken === 'function') {
+            // 📴 v871 · sin red no se calienta: con el token caducado sólo
+            // serviría para esperar 3 s a un servidor que no está.
+            if (typeof user.getIdToken === 'function' && !_sinRedApp) {
                 await _conTope(user.getIdToken(), 3000, '[Chronos] token lento');
             }
         } catch (e) {
@@ -855,7 +888,10 @@ export async function checkAuthorization(user) {
         //  nada. Su propia marca sí puede leerla. Ver js/shared/suspension.js.
         //  El SuperAdmin no se puede suspender: ni se consulta.
         if (!SUPERADMIN_EMAILS.includes(user.email) && window.CronosSuspension) {
-            const _susp = await window.CronosSuspension.leerPropia(user.uid);
+            // 📴 v871 · sin red, sólo la caché (sin tope esperaba al servidor).
+            const _susp = _sinRedApp
+                ? await window.CronosSuspension.leerPropia(user.uid, { soloCache: true })
+                : await window.CronosSuspension.leerPropia(user.uid);
             if (_susp) {
                 try { await fa.signOut(fa.auth); } catch (e) { /* ya fuera */ }
                 showAuthError(window.CronosSuspension.MENSAJE);
@@ -869,8 +905,23 @@ export async function checkAuthorization(user) {
         // 2 · Leer, y ante DENEGACIÓN refrescar el token y volver a intentarlo.
         //     Tres intentos con espera creciente (0,8 s · 1,6 s · 3,2 s).
         let snap;
+        // 📴 v871 · Sin red en la app instalada: el perfil local, al instante.
+        if (_sinRedApp) {
+            const _loc = await _SAPP.perfilLocal(fa, ref, user.uid);
+            if (!_loc) {
+                showAuthError(
+                    '⚠️ Sin conexión y sin datos de tu cuenta guardados en este ' +
+                    'dispositivo. Conéctate a internet para entrar; no hace falta ' +
+                    'volver a registrarse.'
+                );
+                return;
+            }
+            snap = _loc.snap;
+            window._cronosArranqueSinRed = true;
+            try { _SAPP.diag.paso('perfil', _loc.fuente); } catch (e) {}
+        }
         const _ESPERAS_PERMISOS = [800, 1600, 3200];
-        for (let intento = 0; ; intento++) {
+        for (let intento = 0; !snap; intento++) {
             try {
                 snap = await _conTope(
                     fa.getDoc(ref),
@@ -883,6 +934,18 @@ export async function checkAuthorization(user) {
             } catch (errLectura) {
                 const _esPermisos = errLectura.code === 'permission-denied' ||
                                     (errLectura.message || '').includes('permission');
+                // 📴 v871 · En la app instalada, si el servidor NO responde (red
+                // que se cae, «Wi-Fi sin internet»), el perfil local antes que
+                // aparcar al usuario en la pantalla de acceso con la sesión viva.
+                if (!_esPermisos && _enApp) {
+                    const _loc = await _SAPP.perfilLocal(fa, ref, user.uid);
+                    if (_loc) {
+                        snap = _loc.snap;
+                        window._cronosArranqueSinRed = true;
+                        try { _SAPP.diag.paso('perfil', _loc.fuente + ' (el servidor no respondió)'); } catch (e) {}
+                        break;
+                    }
+                }
                 if (!_esPermisos || intento >= _ESPERAS_PERMISOS.length) {
                     throw errLectura;   // otro error, o se agotaron los intentos
                 }
@@ -901,6 +964,16 @@ export async function checkAuthorization(user) {
                     console.warn('[Chronos] Refresco de token sin éxito:', e && e.message);
                 }
             }
+        }
+
+        // 📴 v871 · Perfil recién VERIFICADO en el servidor: se renueva la copia
+        // local que permitirá entrar sin red las próximas 12 h (sólo la app instalada).
+        if (_enApp && !window._cronosArranqueSinRed && snap && snap.exists() &&
+            !(snap.metadata && snap.metadata.fromCache)) {
+            try {
+                _SAPP.guardaPerfil(user.uid, snap.data());
+                _SAPP.diag.paso('perfil', 'servidor (copia local renovada)');
+            } catch (e) {}
         }
 
         // Firestore ha contestado: la cuenta de reintentos vuelve a cero. Sin
@@ -1641,7 +1714,10 @@ export async function checkAuthorization(user) {
                 needsRoleSync = true;
             }
             if (needsRoleSync) {
-                fa.setDoc(ref, { allRoles }, { merge: true }).catch(() => {});
+                // 📴 v871 · Con el perfil LOCAL (sin red) no se escribe: al
+                // volver la red subiría un allRoles viejo encima de lo que el
+                // club haya cambiado entretanto. Se hará en el próximo arranque con red.
+                if (!(typeof window !== 'undefined' && window._cronosArranqueSinRed)) fa.setDoc(ref, { allRoles }, { merge: true }).catch(() => {});
             }
         }
         } catch (_syncErr) {
@@ -1657,6 +1733,10 @@ export async function checkAuthorization(user) {
             const { collection, getDocs, query, where } =
                 await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js');
 
+            // 📴 v871 · Entrada sin red: esta consulta sólo sirve con datos del
+            // servidor (con caché ya se trataba como «sin verificar»). Se omite
+            // y se hará en el próximo arranque con red: 8 s menos de espera.
+            if (window._cronosArranqueSinRed) throw new Error('[Chronos] Sin red: se omite la auto-activación de roles');
             // Consulta simple con timeout de 8s (redes móviles lentas / QUIC)
             const _t2 = new Promise(r => setTimeout(() => r(null), 8000));
             const allReqsSnap = await Promise.race([
@@ -1851,6 +1931,9 @@ export async function checkAuthorization(user) {
                 const { collection, getDocs } = await import(
                     'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js'
                 );
+                // 📴 v871 · Entrada sin red: con caché esta limpieza ya se omitía
+                // (borraría roles legítimos); se omite antes de esperar 8 s.
+                if (window._cronosArranqueSinRed) throw new Error('[Chronos] Sin red: se omite la limpieza de roles huérfanos');
                 const _t3 = new Promise(r => setTimeout(() => r(null), 8000));
                 const clubsSnap = await Promise.race([
                     getDocs(collection(fa.db, 'clubs')),

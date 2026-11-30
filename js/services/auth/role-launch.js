@@ -42,6 +42,18 @@ export async function enterApp() {
     const authScreen = document.getElementById('auth-screen');
     if (authScreen) authScreen.style.display = 'none';
     document.body.classList.remove('locked');
+    // 📴 v871 · El registro del arranque y, si se entró SIN RED con el perfil
+    // local, que el entrenador lo sepa (sesion-app.js / auth.js).
+    try {
+        const _sinRed = !!window._cronosArranqueSinRed;
+        if (window.cronosSesionApp && window.cronosSesionApp.diag) {
+            window.cronosSesionApp.diag.fin(_sinRed ? 'entró SIN RED con el perfil local' : 'entró');
+        }
+        if (_sinRed && typeof window.showToast === 'function') {
+            window.showToast('📴 Sin conexión — trabajando en este dispositivo. Todo se guarda aquí ' +
+                             'y se enviará solo al volver internet.', 8000);
+        }
+    } catch (e) {}
     // v596 · Los extras de las entidades de sus plazas ANTES de pintar el
     // selector. Ver _precargarExtrasDeRoles: sin esto las tarjetas se
     // pintarían siempre abiertas y el candado llegaría tarde.

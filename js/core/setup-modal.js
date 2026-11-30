@@ -2168,6 +2168,12 @@ async function _openLiveMatchRecoveryCuerpo() {
 
     // 2. Cargar partidos activos desde Firestore y combinarlos con el local
     try {
+        // 📴 v871 · SIN RED NO SE PREGUNTA A LA NUBE: se va derecho al catch,
+        // que enseña los partidos del aparato. Antes se esperaban los 12 s del
+        // tope con el entrenador mirando «Cargando…» en el campo (E3, 28-11).
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            throw { code: 'cronos/sin-red', message: 'sin conexión: sólo los partidos de este dispositivo' };
+        }
         // 🧊 v837 · el módulo y la consulta, con UN tope: sin respuesta se va
         // al catch, que enseña los partidos del aparato (los que no necesitan red).
         const snap = await _recuperarConTope((async () => {
@@ -2637,7 +2643,9 @@ async function _doResumeMatch(matchId) {
         const { doc, getDoc } = await import(
             'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js');
 
-        const snap = await getDoc(doc(fa.db, 'live_matches', matchId));
+        // 📴 v871 · con tope: sin él, un partido de la nube elegido justo
+        // cuando se va la red dejaba «Cargando partido…» para siempre.
+        const snap = await _recuperarConTope(getDoc(doc(fa.db, 'live_matches', matchId)), _RECUPERAR_TOPE_MS);
         if (!snap.exists()) {
             if (typeof hideSpinner === 'function') hideSpinner();
             if (typeof showToast === 'function') showToast('⚠️ El partido ya no existe en la nube', 3000);

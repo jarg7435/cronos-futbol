@@ -2870,8 +2870,14 @@
 //        demás y se piden uno a uno sin esperar acuse (antes, sin red, el
 //        primer padre dejaba sin informe a todos). Lo confirmado sale del
 //        respaldo; un rechazo definitivo (permisos) no se reintenta y avisa «⚠️».
-const VERSION = 'v870';
-const CACHE_NAME = 'cronos-cache-v870';
+// v871 · E3 (28-11): reabierta SIN RED, la app instalada se quedaba en la
+//        pantalla de acceso con la sesión viva (el perfil se leía con tope de
+//        4 s). Ahora, en la app instalada y sin red, entra con el perfil local
+//        (caché o copia verificada < 12 h) y revalida al volver la red;
+//        «Recuperar» sin red no espera a la nube; registro del arranque
+//        (tocar el sello en testeo).
+const VERSION = 'v871';
+const CACHE_NAME = 'cronos-cache-v871';
 
 const ASSETS = [
     './',

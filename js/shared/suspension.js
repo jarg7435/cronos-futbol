@@ -53,13 +53,23 @@
     // Devuelve los datos de la suspensión si está ACTIVA; null si no lo está
     // o si no se pudo leer. ⚠️ Un fallo de lectura NO deja fuera a nadie
     // (sin red no es una decisión del SA): la capa de las reglas sigue ahí.
-    async function leerPropia(uid) {
+    // 📴 v871 · `opts.soloCache`: al arrancar SIN RED en la app instalada, la
+    // lectura normal no tiene tope y esperaba a que Firestore se diera por
+    // desconectado. Sin red sólo se mira la caché (si no está: null, y la
+    // vigilancia en vivo lo comprobará al volver la red).
+    async function leerPropia(uid, opts) {
         if (!uid) return null;
         try {
             var fs = await import(FS_URL);
             var db = _db();
             if (!db) return null;
-            var snap = await fs.getDoc(fs.doc(db, COL, uid));
+            var ref = fs.doc(db, COL, uid);
+            var snap;
+            if (opts && opts.soloCache) {
+                try { snap = await fs.getDocFromCache(ref); } catch (eCache) { return null; }
+            } else {
+                snap = await fs.getDoc(ref);
+            }
             if (!snap.exists()) return null;
             var d = snap.data() || {};
             return d.activa === true ? d : null;
