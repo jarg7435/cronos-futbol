@@ -350,6 +350,9 @@ async function startLiveSync() {
     if (_isNewMatch) {
         // E4: nuevo partido en vivo → liberar el guard de despacho de informes.
         window._cronosLastDispatchedMatch = null;
+        // v872 · y el id del despacho anterior: si no, «Enviar informe» en este
+        // partido antes de su despacho automático escribía sobre el anterior.
+        window._cronosLastAutoDispatchMatchId = null;
 
         // v265: Limpiar el array events del documento en Firestore al empezar
         // un partido nuevo. Usar updateDoc (NO setDoc merge) porque merge: true

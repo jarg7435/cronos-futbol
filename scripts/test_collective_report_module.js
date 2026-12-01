@@ -143,6 +143,8 @@ function buildSandbox({
     };
     if (resolveStaff) sandbox.window._cronosResolveStaffForMatch = resolveStaff;
     vm.createContext(sandbox);
+    // v872 · el id de los informes vive en match-report-id.js (lo carga index.html antes).
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'coach', 'comms', 'match-report-id.js'), 'utf8'), sandbox);
     vm.runInContext(BLOCK, sandbox);
 
     return { g: sandbox, w: sandbox.window, written, toasts, spinners, logs, menuCalls, modal, el: (id) => els[id] };

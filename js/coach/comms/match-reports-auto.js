@@ -135,9 +135,14 @@ async function autoDispatchMatchReports() {
         // Solución: construir el ID con datos del partido que no cambian
         // (coachUid + fecha + rival + marcador) → idempotente aunque se llame
         // múltiples veces en el mismo partido (o el usuario cambie de rol).
+        // v872 · Con partido en directo el id lleva además el del directo: dos
+        // partidos del mismo día con el mismo rival y marcador ya no comparten
+        // informes (prueba de campo 30-11). Ver js/coach/comms/match-report-id.js.
         const _today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
-        const _rivalSlug = (rivalName || 'rival').replace(/[^a-z0-9]/gi,'_').toLowerCase().slice(0, 20);
-        const sharedMatchId = `match_${me.uid}_${_today}_${_rivalSlug}_${scoreHome}x${scoreAway}`;
+        const sharedMatchId = window.cronosIdInformesPartido({
+            uid: me.uid, fecha: _today, rival: rivalName, local: scoreHome, visitante: scoreAway,
+            liveId: (typeof liveMatchId !== 'undefined' && liveMatchId) ? liveMatchId : null,
+        });
         // Guardar globalmente para que el envío manual pueda reutilizarlo.
         window._cronosLastAutoDispatchMatchId = sharedMatchId;
 

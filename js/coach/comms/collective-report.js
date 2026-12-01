@@ -433,9 +433,13 @@ window._sendCollectiveReportNow = async function() {
         // matchId DETERMINISTA: reutiliza el de autoDispatch si ya se ejecutó,
         // o construye uno basado en fecha+rival+marcador (igual que autoDispatch).
         // Así el "Enviar Informe" manual nunca crea docs duplicados.
-        const _rivalSlug2 = (rival || 'rival').replace(/[^a-z0-9]/gi,'_').toLowerCase().slice(0, 20);
+        // v872 · id común de los tres flujos (match-report-id.js), con el del
+        // directo cuando lo hay.
         const matchId = window._cronosLastAutoDispatchMatchId
-            || `match_${me.uid}_${matchDateISO}_${_rivalSlug2}_${scoreHome}x${scoreAway}`;
+            || window.cronosIdInformesPartido({
+                uid: me.uid, fecha: matchDateISO, rival: rival, local: scoreHome, visitante: scoreAway,
+                liveId: (typeof liveMatchId !== 'undefined' && liveMatchId) ? liveMatchId : null,
+            });
 
         for (const p of homePlayers) {
             const rptId = `${matchId}_p${p.number}`;

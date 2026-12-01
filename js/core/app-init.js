@@ -2169,6 +2169,9 @@ function _cronosNuevoPartidoDeEquipo() {
             // mismo informe.
             window._cronosMatchEvents = [];
             window._cronosLastDispatchedMatch = null;
+            // v872 · y el id del despacho anterior: si no, «Enviar informe» en este
+            // partido antes de su despacho automático escribía sobre el anterior.
+            window._cronosLastAutoDispatchMatchId = null;
         }
 
         // ── 2b · 🔵🔴 v707 · EL REGISTRO DE PÉRDIDAS Y RECUPERACIONES, A CERO ──

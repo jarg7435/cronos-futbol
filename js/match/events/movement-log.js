@@ -106,6 +106,9 @@ function resetMatch() {
     // E4: nuevo partido → liberar el guard de despacho de informes para que
     // los informes del próximo partido vuelvan a enviarse una vez.
     window._cronosLastDispatchedMatch = null;
+    // v872 · y el id del despacho anterior: si no, «Enviar informe» en este
+    // partido antes de su despacho automático escribía sobre el anterior.
+    window._cronosLastAutoDispatchMatchId = null;
     // Punto 2: limpiar la marca de finalización para que el autoguardado del
     // partido reiniciado persista y no sea descartado al recargar la app.
     // v465 · la bandera es por partido: se retira sólo la de ESTA pestaña.

@@ -2876,8 +2876,13 @@
 //        (caché o copia verificada < 12 h) y revalida al volver la red;
 //        «Recuperar» sin red no espera a la nube; registro del arranque
 //        (tocar el sello en testeo).
-const VERSION = 'v871';
-const CACHE_NAME = 'cronos-cache-v871';
+// v872 · Prueba de campo 30-11: dos partidos del mismo día con el mismo rival
+//        y marcador compartían el id de sus informes y el segundo sobrescribía
+//        los del primero. Un único id para los tres flujos de despacho
+//        (comms/match-report-id.js) que lleva el del directo; y al empezar un
+//        partido se suelta el id del despacho anterior.
+const VERSION = 'v872';
+const CACHE_NAME = 'cronos-cache-v872';
 
 const ASSETS = [
     './',
@@ -2987,6 +2992,7 @@ const ASSETS = [
     './js/admin/billing/ui.js',
     './js/coach/comms/panel.js',
     './js/coach/comms/training-notify.js',
+    './js/coach/comms/match-report-id.js',
     './js/coach/comms/collective-report.js',
     './js/coach/comms/individual-reports.js',
     './js/coach/comms/contact-manager.js',

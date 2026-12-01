@@ -522,11 +522,15 @@ window._executeReportsSend = async function(method) {
     // reutilizarlo para que los documentos se sobreescriban en vez de duplicarse.
     const _sharedMatchId = window._cronosLastAutoDispatchMatchId
         || (() => {
+            // v872 · id común de los tres flujos (match-report-id.js), con el
+            // del directo cuando lo hay.
             const _d = new Date().toISOString().split('T')[0];
-            const _rs = (rivalName||'rival').replace(/[^a-z0-9]/gi,'_').toLowerCase().slice(0,20);
             const _sh = document.getElementById('score-home')?.textContent||'0';
             const _sa = document.getElementById('score-away')?.textContent||'0';
-            return `match_${me.uid}_${_d}_${_rs}_${_sh}x${_sa}`;
+            return window.cronosIdInformesPartido({
+                uid: me.uid, fecha: _d, rival: rivalName, local: _sh, visitante: _sa,
+                liveId: (typeof liveMatchId !== 'undefined' && liveMatchId) ? liveMatchId : null,
+            });
         })();
     let _staffReportsWritten = false; // guard: escribir docs de staff solo una vez por envío
     // v171: destinatarios de padres resueltos (lazy) con el helper compartido,
@@ -872,9 +876,11 @@ window._executeReportsSend = async function(method) {
         if (!_autoAlreadyRan) {
         try {
             const _today2 = new Date().toISOString().split('T')[0];
-            const _rivalSlug3 = (rivalName||'rival').replace(/[^a-z0-9]/gi,'_').toLowerCase().slice(0,20);
             const matchId = window._cronosLastAutoDispatchMatchId
-                || `match_${me.uid}_${_today2}_${_rivalSlug3}_${scoreHome}x${scoreAway}`;
+                || window.cronosIdInformesPartido({
+                    uid: me.uid, fecha: _today2, rival: rivalName, local: scoreHome, visitante: scoreAway,
+                    liveId: (typeof liveMatchId !== 'undefined' && liveMatchId) ? liveMatchId : null,
+                });
             for (const p of homePlayers) {
                 const rptId = `${matchId}_coach_p${p.number}`;
                 await setDoc(doc(db, 'cronos_player_reports', rptId), {

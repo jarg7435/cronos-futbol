@@ -237,6 +237,8 @@ function buildSandbox({
     vm.createContext(sandbox);
     sandbox.window = sandbox;
     sandbox.globalThis = sandbox;
+    // v872 · el id de los informes vive en match-report-id.js (lo carga index.html antes).
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'coach', 'comms', 'match-report-id.js'), 'utf8'), sandbox);
     vm.runInContext(patched, sandbox);
 
     return { g: sandbox, w: sandbox, toasts, logs, written, queued, store, el: (id) => els[id] };

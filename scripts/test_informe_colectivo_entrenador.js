@@ -192,6 +192,8 @@ const SRC_AUTO = (_iniInf === -1) ? null
 // OJO: anclar en la DEFINICION, no en la primera mención (hay comentarios y
 // un onclick con ese mismo nombre antes).
 const SRC_COLL = extraeDesde(COLL_SRC, 'window._sendCollectiveReportNow = async function()');
+// v872 · el id de los informes vive en match-report-id.js (index.html lo carga antes).
+const SRC_ID = fs.readFileSync(path.join(ROOT, 'js', 'coach', 'comms', 'match-report-id.js'), 'utf8');
 ok('0 · se pueden extraer las dos rutas de escritura', !!SRC_AUTO && !!SRC_COLL,
    'auto=' + !!SRC_AUTO + ' manual=' + !!SRC_COLL);
 if (!SRC_AUTO || !SRC_COLL) process.exit(1);
@@ -210,6 +212,7 @@ console.log('── PARTE 1 · un fallo con el staff NO puede dejar sin informe 
     // cuadro reportado. Los informes de staff (FASE A) ya se escribieron.
     const f = nuevoFirestore((ref) => ref.__col === 'cronos_notifications' && /notif_global_rpt_/.test(ref.__id));
     const sb = baseSandbox(f);
+    vm.runInContext(SRC_ID, sb);
     vm.runInContext(SRC_AUTO.replace(/\bimport\s*\(/g, '__imp('), sb);
     await sb.autoDispatchMatchReports();
 
@@ -226,6 +229,7 @@ console.log('── PARTE 1 · un fallo con el staff NO puede dejar sin informe 
     const sb = baseSandbox(f, {
         _cronosResolveParentReportTargets: () => { throw new Error('contactos corruptos'); }
     });
+    vm.runInContext(SRC_ID, sb);
     vm.runInContext(SRC_AUTO.replace(/\bimport\s*\(/g, '__imp('), sb);
     await sb.autoDispatchMatchReports();
     ok('1c · 🔑 un fallo resolviendo padres tampoco se lleva la copia del entrenador',
@@ -236,6 +240,7 @@ console.log('── PARTE 1 · un fallo con el staff NO puede dejar sin informe 
     // Contraprueba: sin fallos, todo el mundo cobra.
     const f = nuevoFirestore(null);
     const sb = baseSandbox(f);
+    vm.runInContext(SRC_ID, sb);
     vm.runInContext(SRC_AUTO.replace(/\bimport\s*\(/g, '__imp('), sb);
     await sb.autoDispatchMatchReports();
     ok('1d · ⚠️ sin fallos siguen escribiéndose las DOS copias',
@@ -249,6 +254,7 @@ console.log('\n── PARTE 2 · enviar el Informe Colectivo alimenta "Mis Infor
 {
     const f = nuevoFirestore(null);
     const sb = baseSandbox(f);
+    vm.runInContext(SRC_ID, sb);
     vm.runInContext(SRC_COLL.replace(/\bimport\s*\(/g, '__imp(') + ';', sb);
     const fn = sb.window._sendCollectiveReportNow;
     ok('2a · la función manual es invocable', typeof fn === 'function', typeof fn);

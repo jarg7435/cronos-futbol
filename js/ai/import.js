@@ -1436,6 +1436,9 @@ function startMatchWithConvocation() {
     if (typeof liveMatchId !== 'undefined') liveMatchId = null;
     if (typeof liveIsActive !== 'undefined') liveIsActive = false;
     window._cronosLastDispatchedMatch = null;
+    // v872 · y el id del despacho anterior: si no, «Enviar informe» en este
+    // partido antes de su despacho automático escribía sobre el anterior.
+    window._cronosLastAutoDispatchMatchId = null;
 
     // 🏷️ v667 · LA SEGUNDA VIA AL PARTIDO, y por eso se hereda tambien aqui.
     //    Hay DOS funciones que arrancan un encuentro desde la convocatoria
